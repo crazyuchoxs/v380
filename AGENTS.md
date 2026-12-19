@@ -52,8 +52,31 @@ Gotchas protokol:
 ## Gotchas
 
 - Runtime Node membutuhkan binary `ffmpeg` di PATH (fluent-ffmpeg mem-spawn-nya per request di `stream.ts`).
-- Endpoint `/video/:filename` internally meng-fetch `http://localhost:<serverPort>/audio/stream.flv` — route audio harus berfungsi agar video jalan.
+- Endpoint `/video/:filename` **sengaja video-only** (`.noAudio()`). Input audio HTTP di muxer FLV bikin stream macet setelah burst (~21 frame) karena interleaving block. `/audio/stream.flv` tetap ada tapi belum dipakai pipeline RTSP.
 - Stream kamera mulai sebelum client terhubung (bug diketahui); workaround buffer I-frame ada di `stream.ts` (`iFrame`/`pFrame`, `TOTAL_PFRAME`). Jangan dihapus sembarangan.
 - Discover: binary C++ `./v380/v380 --discover`; untuk Node: `npm run start -- discover` (kode mengecek `argv` mengandung `discover`).
 - Struct paket protokol di `app.ts`/`stream.ts` diberi komentar referensi offset DLL vendor (HSPC_PreviewDLL.dll) — pertahankan komentar tersebut saat mengedit.
 - `stdafx.h` memetakan `_stricmp` → `strcasecmp` agar kompatibel non-Windows.
+- Pembacaan socket di `stream.ts`/`app.ts` wajib `readExact` (akumulasi sampai penuh). `socket.read(n)` bisa balik parsial, terutama `n >= 16KB` (payload video), dan dulu bikin stream desinkronisasi → endpoint burst lalu macet.
+
+## RTSP + ONVIF (bridge untuk Shinobi / VMS)
+
+Kamera tidak punya RTSP/ONVIF native. Jembatan berjalan di PC:
+
+```
+kamera:8800 -> v380-nodejs (FLV video-only :4000) -> ffmpeg -> mediamtx (RTSP :8554)
+                                                    -> rtsp/onvif-server.js (:8081, WS-Discovery UDP 3702)
+```
+
+Jalankan: `powershell -ExecutionPolicy Bypass -File rtsp\start.ps1`; hentikan dengan `rtsp\stop.ps1`.
+Script membaca `v380-nodejs/config.json` (tidak ada kredensial hardcoded), auto-skip kalau port sudah aktif, dan restart pusher otomatis.
+
+- URL RTSP: `rtsp://<IP-LAN>:8554/live` (path `live` di `rtsp/mediamtx.yml`).
+- XAddrs ONVIF: `http://<IP-LAN>:8081/onvif/device_service`. Port 8081 dipakai karena 8080 bentrok dengan `iphlpsvc` di Windows. Bisa diubah via env `ONVIF_PORT` / `LAN_IP`.
+- `rtsp/onvif-server.js` = implementasi SOAP + WS-Discovery mandiri (Node standar, tanpa Go/dependency). `GetStreamUri` mengembalikan URL RTSP di atas. `ONVIF_DEBUG=1` untuk log request.
+
+Gotchas RTSP:
+- Pusher **wajib** pakai `-f flv -probesize 65536 -analyzeduration 1000000` sebelum `-i`. Tanpa itu ffmpeg hang di `find_stream_info` saat baca FLV live/chunked (bukan koneksi—format probing). Lihat `rtsp/push-loop.ps1`.
+- `mediamtx.yml` punya `readTimeout: 10s`; publisher yang berhenti kirim >10s akan diputus.
+- Audio belum masuk RTSP: endpoint `/audio/stream.flv` sering tidak menghasilkan data dan menggabungkannya di muxer mem-blokir video. RTSP saat ini **video-only** (H264).
+- `new/` berisi proyek V380Decoder (C#) hasil eksperimen terpisah — bukan bagian bridge ini, jangan di-stage.

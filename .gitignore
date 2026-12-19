@@ -28,3 +28,12 @@ v380/*.h264
 v380/err.txt
 v380/test_*.txt
 v380/test_*.bin
+
+# Artefak RTSP/ONVIF & kredensial
+rtsp/bin/
+rtsp/*.log
+rtsp/*.err.log
+rtsp/onvif.err.log
+auto.crt
+auto.key
+tools/

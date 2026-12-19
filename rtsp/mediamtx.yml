@@ -1,0 +1,16 @@
+# Config mediamtx untuk stream RTSP kamera V380.
+# Stream dipublish oleh ffmpeg (lihat rtsp/start.ps1) ke path "live".
+# Tidak ada kredensial kamera di file ini.
+
+logLevel: info
+
+# RTSP
+rtspAddress: :8554
+
+# nonaktifkan protokol lain (fokus RTSP dulu)
+rtmpAddress: :0
+hlsAddress: :0
+webrtcAddress: :0
+
+paths:
+  live:
